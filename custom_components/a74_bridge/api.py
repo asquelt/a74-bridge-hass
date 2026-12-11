@@ -103,8 +103,8 @@ class BridgeClient:
         """Files on the camera cards. The bridge leaves Remote mode for about 6 s to read them."""
         return await self._json("GET", "/media/list")
 
-    async def media_upload(self, prefix: str, files: list[dict]) -> dict:
-        return await self._json("POST", "/media/upload", json={"prefix": prefix, "files": files})
+    async def media_upload(self, prefix: str, files: list[dict], storage: dict | None = None) -> dict:
+        return await self._json("POST", "/media/upload", json={"prefix": prefix, "files": files, **({"storage": storage} if storage else {})})
 
     async def media_job(self) -> dict:
         return await self._json("GET", "/media/job")
@@ -115,8 +115,8 @@ class BridgeClient:
     async def console_list(self) -> dict:
         return await self._json("GET", "/console/list")
 
-    async def console_upload(self, prefix: str, files: list[dict]) -> dict:
-        return await self._json("POST", "/console/upload", json={"prefix": prefix, "files": files})
+    async def console_upload(self, prefix: str, files: list[dict], storage: dict | None = None) -> dict:
+        return await self._json("POST", "/console/upload", json={"prefix": prefix, "files": files, **({"storage": storage} if storage else {})})
 
     async def console_job(self) -> dict:
         return await self._json("GET", "/console/job")

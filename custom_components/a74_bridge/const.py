@@ -34,6 +34,9 @@ CONF_GUARD_ENTITY = "guard_entity"
 DEFAULT_GUARD_ENTITY = "input_boolean.tryb_nagrywania"
 
 # recording upload (bridge >= 0.4.1)
+# hass.data key: a callable another integration registers; it returns {"endpoint", "bucket", "access_key", "secret_key"}
+# (or None). Uploads then carry this storage to the bridge (>= 0.6.0), which uses it for that job only.
+STORAGE_PROVIDER = "a74_bridge_storage"
 EVENT_MEDIA_JOB_FINISHED = "a74_bridge_media_job_finished"
 SERVICE_MEDIA_LIST = "media_list"
 SERVICE_MEDIA_UPLOAD = "media_upload"

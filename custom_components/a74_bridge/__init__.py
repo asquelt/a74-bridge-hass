@@ -25,6 +25,7 @@ from .const import (
     SERVICE_MEDIA_CANCEL, SERVICE_MEDIA_JOB, SERVICE_MEDIA_LIST, SERVICE_MEDIA_UPLOAD, SERVICE_MEDIA_DELETE, SERVICE_CONSOLE_DELETE,
     LOAD_TIMEOUT_S, PRESET_DIR, SCAN_INTERVAL_S, SERVICE_CLOCK_SYNC, SERVICE_PRESET_LOAD, SERVICE_PRESET_SAVE,
     SERVICE_PRESET_DELETE, SERVICE_PRESET_LIST, SERVICE_PRESET_STATUS, SERVICE_RECORD, SERVICE_SET_PROPERTIES, SERVICE_SYNC_FROM, SERVICE_TIMECODE_JAM, SERVICE_FOCUS_REFRESH, TYPE_CONSOLE, TYPE_STUDIO,
+    STORAGE_PROVIDER,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def _upload_guard(hass: HomeAssistant, what: str, cos: list[A74Coordinator]) -> 
 def _console_bridge(hass: HomeAssistant) -> A74Coordinator:
     """The one bridge that reaches the console's ISO disk (A74_CONSOLE_SSH set there)."""
     for e in hass.config_entries.async_entries(DOMAIN):
-        if e.state is ConfigEntryState.LOADED and not is_console(e) and not is_studio(e) and ((e.runtime_data.data or {}).get("console") or {}).get("configured"):
+        if e.state is ConfigEntryState.LOADED and not is_console(e) and not is_studio(e) and (lambda c: c.get("configured") or c.get("ssh"))((e.runtime_data.data or {}).get("console") or {}):
             return e.runtime_data
     raise HomeAssistantError("no bridge has the console upload configured (A74_CONSOLE_SSH)")
 
@@ -226,13 +227,28 @@ async def release_cameras(hass: HomeAssistant, cos: list[A74Coordinator], still_
     return out
 
 
+def upload_storage(co: A74Coordinator, kind: str = "media") -> dict | None:
+    """The storage an integration registered under hass.data[STORAGE_PROVIDER], for this bridge's next upload job.
+
+    It travels in the request body to the bridge, never in service data, events or logs. None: the bridge uses its own
+    A74_MEDIA_REMOTE and rclone.conf."""
+    provider = co.hass.data.get(STORAGE_PROVIDER)
+    storage = provider() if callable(provider) else None
+    if not storage:
+        return None
+    if not ((co.data or {}).get(kind) or {}).get("accepts_storage"):
+        raise HomeAssistantError(f"{co.camera_id}: the bridge is older than 0.6.0 and cannot take the storage from Home Assistant")
+    return {k: storage[k] for k in ("endpoint", "bucket", "access_key", "secret_key")}
+
+
 async def media_upload(co: A74Coordinator, prefix: str, files: list[dict]) -> dict:
     """Start an upload job; waits while the camera is still returning from a card listing."""
+    storage = upload_storage(co)
     deadline = time.monotonic() + MEDIA_RECONNECT_WAIT_S
     co.media_quiet()
     while True:
         try:
-            r = await co.client.media_upload(prefix, files)
+            r = await co.client.media_upload(prefix, files, storage)
             await co.async_request_refresh()
             return r
         except BridgeError as e:
@@ -468,7 +484,8 @@ def _register_services(hass: HomeAssistant) -> None:
     async def console_upload(call: ServiceCall) -> ServiceResponse:
         co = _console_bridge(hass)
         _upload_guard(hass, "console upload", [])
-        out = await _each([co], lambda c: c.client.console_upload(call.data["prefix"], _files(call, "path")))
+        storage = upload_storage(co, "console")
+        out = await _each([co], lambda c: c.client.console_upload(call.data["prefix"], _files(call, "path"), storage))
         await co.async_request_refresh()
         return out[co.camera_id]
 
